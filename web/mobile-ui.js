@@ -50,15 +50,16 @@ export function installMobileUI({
     const prefs = getPrefs();
     if (!prefs) return;
     const mouseOn = prefs.touch !== 'direct';
+    const showMouseDock = mouseOn && prefs.mouseDock === true;
     const kbOpen = !keyBar.hidden;
     if (draggingCount === 0) {
       mouseDock.style.transition = '';
       mouseDock.style.transform = '';
     }
-    setDockHidden(mouseDock, !mouseOn || kbOpen);
+    setDockHidden(mouseDock, !showMouseDock || kbOpen);
     mouseDock.hidden = false;
     if (dockKeyboard) {
-      setClass(dockKeyboard, 'dock-solo', !mouseOn);
+      setClass(dockKeyboard, 'dock-solo', !showMouseDock);
       setDockHidden(dockKeyboard, kbOpen);
       dockKeyboard.setAttribute('aria-pressed', String(kbOpen));
       dockKeyboard.hidden = false;

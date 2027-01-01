@@ -56,6 +56,7 @@ export function renderStreamPanel({
   save,
   setDataSaver,
   refreshHud,
+  refreshTouchMode,
   subscribeRtcStats,
   copyQuality,
   getLatestRtcStats,
@@ -94,6 +95,24 @@ export function renderStreamPanel({
       refreshHud();
     },
   );
+  if (touchViewer) {
+    segmentedField(
+      content,
+      t('mouse.controls'),
+      [
+        ['off', t('panel.off')],
+        ['on', t('panel.on')],
+      ],
+      prefs.mouseDock ? 'on' : 'off',
+      (v) => {
+        const currentPrefs = getPrefs();
+        if (!currentPrefs) return;
+        currentPrefs.mouseDock = v === 'on';
+        save();
+        refreshTouchMode?.();
+      },
+    );
+  }
   if (getHost()?.platform === 'windows') {
     const cadBtn = el('button', t('panel.sendCad'), 'panelActionBtn');
     cadBtn.type = 'button';

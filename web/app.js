@@ -54,6 +54,7 @@ const DEFAULTS = {
   dataSaver: false,
   audio: true,
   touch: 'mouse',
+  mouseDock: false,
   view: 'fit',
   hud: false,
 };
@@ -297,7 +298,7 @@ function startViewer() {
   const isOsFullscreen = () =>
     !document.fullscreenElement &&
     (window.matchMedia('(display-mode: fullscreen)').matches ||
-      (window.innerWidth >= screen.width - 2 && window.innerHeight >= screen.availHeight - 2));
+      (!touchViewer && window.innerWidth >= screen.width - 2 && window.innerHeight >= screen.availHeight - 2));
   const syncFullscreenButton = () => {
     const active = Boolean(document.fullscreenElement);
     const hideFull = !document.fullscreenEnabled || isMacStandalone() || (!active && isOsFullscreen());
@@ -326,7 +327,13 @@ function startViewer() {
   syncFullscreenButton();
   $('full').onclick = async () => {
     if (document.fullscreenElement) await document.exitFullscreen();
-    else if (!isMacStandalone() && !isOsFullscreen()) await $('viewer').requestFullscreen();
+    else if (!isMacStandalone() && !isOsFullscreen()) {
+      try {
+        await $('viewer').requestFullscreen({ navigationUI: 'hide' });
+      } catch {
+        await $('viewer').requestFullscreen();
+      }
+    }
     stage.focus({ preventScroll: true });
   };
 
@@ -724,6 +731,7 @@ function startViewer() {
     load,
     refreshBadges,
     refreshHud: overlay.refreshHud,
+    refreshTouchMode: () => refreshTouchMode(),
     onDataSaverDisabled: syncViewerRefresh,
     subscribeRtcStats: overlay.subscribeRtcStats,
     copyQuality: overlay.copyQuality,

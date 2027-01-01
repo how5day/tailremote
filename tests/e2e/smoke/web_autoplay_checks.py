@@ -66,6 +66,10 @@ def _check_audio_gestures(cdp: CDPClient, session: str, label: str) -> None:
       window.__pauseOnUnmute = true;
       window.__releases = [];
       window.addEventListener('pointerup', e => window.__releases.push(e.isPrimary), true);
+      const mouseDock = document.getElementById('mouseDock');
+      mouseDock.style.transition = 'none';
+      mouseDock.classList.remove('dock-hidden');
+      mouseDock.inert = false;
       const r = document.getElementById('mouseWheel').getBoundingClientRect();
       const x = r.x + r.width / 2, y = r.y + r.height / 2;
       if (!document.elementFromPoint(x, y)?.closest('#mouseDock')) throw Error('Mouse dock unavailable');

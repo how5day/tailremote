@@ -55,6 +55,7 @@ const DEFAULTS = {
   audio: true,
   touch: 'mouse',
   mouseDock: false,
+  keyboardDock: true,
   view: 'fit',
   hud: false,
 };

@@ -1297,6 +1297,28 @@ body.view-mode {
 #dockKeyboard.dock-solo:active {
   transform: translate3d(-23px, 0, 0) scale(0.94);
 }
+#dockKeyboard.dock-custom-pos,
+#dockKeyboard.dock-custom-pos.dock-solo {
+  left: 0;
+  top: 0;
+  bottom: auto;
+  transform: translate3d(var(--dock-kb-x, 12px), var(--dock-kb-y, 12px), 0) scale(1);
+}
+#dockKeyboard.dock-custom-pos.dock-hidden,
+#dockKeyboard.dock-custom-pos.dock-solo.dock-hidden {
+  transform: translate3d(var(--dock-kb-x, 12px), calc(var(--dock-kb-y, 12px) + 18px), 0) scale(0.86);
+}
+#viewer:has(#mouseDock.dragging) #dockKeyboard.dock-custom-pos {
+  transform: translate3d(var(--dock-kb-x, 12px), var(--dock-kb-y, 12px), 0) scale(0.86);
+}
+#dockKeyboard.dock-custom-pos:active,
+#dockKeyboard.dock-custom-pos.dock-solo:active {
+  transform: translate3d(var(--dock-kb-x, 12px), var(--dock-kb-y, 12px), 0) scale(0.94);
+}
+#dockKeyboard.dock-dragging {
+  transition: none;
+  cursor: grabbing;
+}
 #dockKeyboard[hidden] {
   display: none;
 }

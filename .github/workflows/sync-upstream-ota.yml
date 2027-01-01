@@ -1,0 +1,153 @@
+name: Sync Upstream & OTA Release
+
+on:
+  schedule:
+    # Check LewisOrton/tailremote once a day at 04:00 UTC
+    - cron: '0 4 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Check & test merge without pushing or publishing a release'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: sync-upstream-ota
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Check & Merge Official TailRemote Releases
+    runs-on: ubuntu-latest
+    outputs:
+      should_release: ${{ steps.merge.outputs.should_release }}
+      version: ${{ steps.merge.outputs.version }}
+      notes: ${{ steps.merge.outputs.notes }}
+      ref: ${{ steps.merge.outputs.ref }}
+    steps:
+      - name: Checkout fork main
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Fetch upstream and merge latest official release
+        id: merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ inputs.dry_run == true && 'true' || 'false' }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, re, subprocess, sys
+
+          def run(cmd, check=True, capture=True):
+              return subprocess.run(cmd, check=check, text=True, capture_output=capture)
+
+          def out(k, v):
+              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+                  if "\n" in str(v):
+                      f.write(f"{k}<<EOF\n{v}\nEOF\n")
+                  else:
+                      f.write(f"{k}={v}\n")
+
+          def parse_ver(tag):
+              m = re.match(r"^[vV]?(\d+)\.(\d+)\.(\d+)$", (tag or "").strip())
+              return tuple(int(x) for x in m.groups()) if m else None
+
+          # 1. Look up latest official upstream release on LewisOrton/tailremote
+          up_rel = json.loads(run(["gh", "api", "repos/LewisOrton/tailremote/releases/latest"]).stdout)
+          up_tag = up_rel.get("tag_name", "").strip()
+          up_ver = parse_ver(up_tag)
+          if not up_ver:
+              print(f"Skipping: unrecognized upstream release tag {up_tag!r}")
+              out("should_release", "false")
+              sys.exit(0)
+
+          # 2. Fetch upstream tag
+          run(["git", "remote", "add", "upstream", "https://github.com/LewisOrton/tailremote.git"], check=False)
+          run(["git", "fetch", "upstream", f"refs/tags/{up_tag}:refs/tags/upstream-{up_tag}"])
+
+          # 3. Check if upstream release commit is already merged into our main
+          is_merged = run(["git", "merge-base", "--is-ancestor", f"refs/tags/upstream-{up_tag}^{{commit}}", "HEAD"], check=False).returncode == 0
+          if is_merged:
+              print(f"Already up to date with official release {up_tag}.")
+              out("should_release", "false")
+              sys.exit(0)
+
+          # 4. Determine next fork OTA version (strictly greater than both upstream and our latest release)
+          fork_ver = (0, 0, 0)
+          fork_rel_proc = run(["gh", "api", f"repos/{os.environ['GITHUB_REPOSITORY']}/releases/latest"], check=False)
+          if fork_rel_proc.returncode == 0:
+              fork_tag = json.loads(fork_rel_proc.stdout).get("tag_name", "")
+              fork_ver = parse_ver(fork_tag) or (0, 0, 0)
+
+          if up_ver > fork_ver:
+              next_ver = up_ver
+          else:
+              next_ver = (fork_ver[0], fork_ver[1], fork_ver[2] + 1)
+          next_ver_str = f"{next_ver[0]}.{next_ver[1]}.{next_ver[2]}"
+          print(f"New official release {up_tag} detected! Will publish fork OTA v{next_ver_str}.")
+
+          # 5. Attempt clean git merge
+          run(["git", "config", "user.name", "github-actions[bot]"])
+          run(["git", "config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com"])
+          merge_proc = run([
+              "git", "merge", "--no-edit",
+              "-m", f"Sync official TailRemote {up_tag}",
+              f"refs/tags/upstream-{up_tag}^{{commit}}",
+          ], check=False)
+
+          if merge_proc.returncode != 0:
+              print("Merge conflict detected! Aborting cleanly.")
+              print(merge_proc.stdout)
+              print(merge_proc.stderr)
+              run(["git", "merge", "--abort"], check=False)
+              if os.environ.get("DRY_RUN") != "true":
+                  title = f"Upstream sync conflict for TailRemote {up_tag}"
+                  existing = json.loads(run([
+                      "gh", "issue", "list", "--state", "open", "--search", title, "--json", "number,title"
+                  ]).stdout)
+                  if not any(i["title"] == title for i in existing):
+                      run([
+                          "gh", "issue", "create",
+                          "--title", title,
+                          "--body", (
+                              f"Automatic merge of official release `{up_tag}` from `LewisOrton/tailremote` "
+                              f"hit a merge conflict with this fork's customizations.\n\n"
+                              f"Nothing was pushed or broken. Resolve the conflict locally and push to `main` to release `v{next_ver_str}`."
+                          ),
+                      ])
+              out("should_release", "false")
+              sys.exit(0)
+
+          if os.environ.get("DRY_RUN") == "true":
+              print("Dry run: merge succeeded cleanly! Skipping push and release.")
+              out("should_release", "false")
+              sys.exit(0)
+
+          # 6. Push merged main
+          run(["git", "push", "origin", "HEAD:main"])
+          sha = run(["git", "rev-parse", "HEAD"]).stdout.strip()
+          notes = f"Synced official TailRemote {up_tag} with custom tablet fullscreen, movable/hideable keyboard button, and hidden mouse dock defaults."
+          out("should_release", "true")
+          out("version", next_ver_str)
+          out("notes", notes)
+          out("ref", sha)
+          PY
+
+  release:
+    name: Build & Publish Synced Windows OTA Release
+    needs: sync
+    if: needs.sync.outputs.should_release == 'true'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release-windows-ota.yml
+    with:
+      version: ${{ needs.sync.outputs.version }}
+      notes: ${{ needs.sync.outputs.notes }}
+      ref: ${{ needs.sync.outputs.ref }}

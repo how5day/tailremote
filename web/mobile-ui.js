@@ -51,6 +51,7 @@ export function installMobileUI({
     if (!prefs) return;
     const mouseOn = prefs.touch !== 'direct';
     const showMouseDock = mouseOn && prefs.mouseDock === true;
+    const showKeyboardDock = prefs.keyboardDock !== false;
     const kbOpen = !keyBar.hidden;
     if (draggingCount === 0) {
       mouseDock.style.transition = '';
@@ -60,7 +61,7 @@ export function installMobileUI({
     mouseDock.hidden = false;
     if (dockKeyboard) {
       setClass(dockKeyboard, 'dock-solo', !showMouseDock);
-      setDockHidden(dockKeyboard, kbOpen);
+      setDockHidden(dockKeyboard, !showKeyboardDock || kbOpen);
       dockKeyboard.setAttribute('aria-pressed', String(kbOpen));
       dockKeyboard.hidden = false;
     }
@@ -514,8 +515,114 @@ export function installMobileUI({
     }
   };
   if (dockKeyboard) {
+    const DOCK_KB_POS_KEY = 'tailremote.dockKeyboardPos';
+    const DOCK_KB_MARGIN = 12;
+    let dockKbRatio = null;
+    try {
+      const savedPos = JSON.parse(readStorage('localStorage', DOCK_KB_POS_KEY) || 'null');
+      if (savedPos && Number.isFinite(savedPos.rx) && Number.isFinite(savedPos.ry)) {
+        dockKbRatio = {
+          rx: Math.max(0, Math.min(1, savedPos.rx)),
+          ry: Math.max(0, Math.min(1, savedPos.ry)),
+        };
+      }
+    } catch {}
+
+    const dockKbBounds = () => {
+      const w = dockKeyboard.offsetWidth || 46;
+      const h = dockKeyboard.offsetHeight || 46;
+      const minX = DOCK_KB_MARGIN;
+      const minY = DOCK_KB_MARGIN;
+      const maxX = Math.max(minX, (window.innerWidth || 0) - w - DOCK_KB_MARGIN);
+      const maxY = Math.max(minY, (window.innerHeight || 0) - h - DOCK_KB_MARGIN);
+      return { minX, minY, maxX, maxY };
+    };
+
+    const setDockKbPx = (x, y) => {
+      const { minX, minY, maxX, maxY } = dockKbBounds();
+      const cx = Math.max(minX, Math.min(maxX, x));
+      const cy = Math.max(minY, Math.min(maxY, y));
+      dockKeyboard.classList.add('dock-custom-pos');
+      dockKeyboard.style.setProperty('--dock-kb-x', Math.round(cx) + 'px');
+      dockKeyboard.style.setProperty('--dock-kb-y', Math.round(cy) + 'px');
+      return { x: cx, y: cy, minX, minY, maxX, maxY };
+    };
+
+    const applyDockKbRatio = () => {
+      if (!dockKbRatio) return;
+      const { minX, minY, maxX, maxY } = dockKbBounds();
+      setDockKbPx(
+        minX + dockKbRatio.rx * (maxX - minX),
+        minY + dockKbRatio.ry * (maxY - minY),
+      );
+    };
+
+    applyDockKbRatio();
+    window.addEventListener('resize', applyDockKbRatio);
+    window.visualViewport?.addEventListener('resize', applyDockKbRatio);
+
+    let kbDrag = null;
+    let suppressKbClick = false;
+    const endKbDrag = (e) => {
+      if (!kbDrag || (e && e.pointerId != null && e.pointerId !== kbDrag.id)) return;
+      const wasMoved = kbDrag.moved;
+      const finalPos = kbDrag.pos;
+      if (e?.pointerId != null && dockKeyboard.hasPointerCapture?.(e.pointerId)) {
+        dockKeyboard.releasePointerCapture(e.pointerId);
+      }
+      kbDrag = null;
+      dockKeyboard.classList.remove('dock-dragging');
+      if (wasMoved && finalPos) {
+        suppressKbClick = true;
+        const spanX = finalPos.maxX - finalPos.minX;
+        const spanY = finalPos.maxY - finalPos.minY;
+        dockKbRatio = {
+          rx: spanX > 0 ? (finalPos.x - finalPos.minX) / spanX : 0,
+          ry: spanY > 0 ? (finalPos.y - finalPos.minY) / spanY : 0,
+        };
+        writeStorage('localStorage', DOCK_KB_POS_KEY, JSON.stringify(dockKbRatio));
+      }
+    };
+
+    dockKeyboard.addEventListener('pointerdown', (e) => {
+      if (!e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      e.stopPropagation();
+      suppressKbClick = false;
+      const rect = dockKeyboard.getBoundingClientRect();
+      try { dockKeyboard.setPointerCapture?.(e.pointerId); } catch {}
+      kbDrag = {
+        id: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        originX: rect.left,
+        originY: rect.top,
+        moved: false,
+        pos: null,
+      };
+    });
+    dockKeyboard.addEventListener('pointermove', (e) => {
+      if (!kbDrag || e.pointerId !== kbDrag.id) return;
+      const dx = e.clientX - kbDrag.startX;
+      const dy = e.clientY - kbDrag.startY;
+      if (!kbDrag.moved) {
+        if (Math.hypot(dx, dy) <= 8) return;
+        kbDrag.moved = true;
+        dockKeyboard.classList.add('dock-dragging');
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      kbDrag.pos = setDockKbPx(kbDrag.originX + dx, kbDrag.originY + dy);
+    });
+    dockKeyboard.addEventListener('pointerup', endKbDrag);
+    dockKeyboard.addEventListener('pointercancel', endKbDrag);
+    dockKeyboard.addEventListener('lostpointercapture', endKbDrag);
+
     dockKeyboard.onclick = (e) => {
       e.stopPropagation();
+      if (suppressKbClick) {
+        suppressKbClick = false;
+        return;
+      }
       toggleSoftKeyboard();
     };
   }

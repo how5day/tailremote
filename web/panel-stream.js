@@ -112,6 +112,22 @@ export function renderStreamPanel({
         refreshTouchMode?.();
       },
     );
+    segmentedField(
+      content,
+      t('toolbar.keys'),
+      [
+        ['off', t('panel.off')],
+        ['on', t('panel.on')],
+      ],
+      prefs.keyboardDock !== false ? 'on' : 'off',
+      (v) => {
+        const currentPrefs = getPrefs();
+        if (!currentPrefs) return;
+        currentPrefs.keyboardDock = v === 'on';
+        save();
+        refreshTouchMode?.();
+      },
+    );
   }
   if (getHost()?.platform === 'windows') {
     const cadBtn = el('button', t('panel.sendCad'), 'panelActionBtn');

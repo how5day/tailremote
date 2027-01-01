@@ -71,7 +71,7 @@ export function createZoom(stage, video) {
       const r = mouseDockEl.getBoundingClientRect();
       if (r.height > 0) inset = Math.max(inset, viewBottom - r.top);
     }
-    if (dockKeyboardEl && !dockKeyboardEl.hidden && !dockKeyboardEl.classList.contains('dock-hidden')) {
+    if (dockKeyboardEl && !dockKeyboardEl.hidden && !dockKeyboardEl.classList.contains('dock-hidden') && !dockKeyboardEl.classList.contains('dock-custom-pos')) {
       const r = dockKeyboardEl.getBoundingClientRect();
       if (r.height > 0) inset = Math.max(inset, viewBottom - r.top);
     }

@@ -13,6 +13,22 @@ on:
         description: 'Release notes shown in the in-app OTA updater'
         required: false
         default: ''
+  workflow_call:
+    inputs:
+      version:
+        description: 'Release version (e.g. 2.6.3)'
+        required: true
+        type: string
+      notes:
+        description: 'Release notes shown in the in-app OTA updater'
+        required: false
+        default: ''
+        type: string
+      ref:
+        description: 'Git ref or commit SHA to build'
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: write
@@ -31,6 +47,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ inputs.ref || github.ref }}
 
       - name: Cache Mbed TLS (Windows x64)
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
@@ -160,5 +178,6 @@ jobs:
             gh release upload $tag $setupPath $zipPath $manifestPath --clobber
             gh release edit $tag --latest --notes $notes
           } else {
-            gh release create $tag $setupPath $zipPath $manifestPath --target "${{ github.sha }}" --title "TailRemote $tag" --notes $notes --latest
+            $targetSha = (git rev-parse HEAD).Trim()
+            gh release create $tag $setupPath $zipPath $manifestPath --target $targetSha --title "TailRemote $tag" --notes $notes --latest
           }
